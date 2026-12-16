@@ -1,8 +1,4 @@
 {
-  "schemaVersion": 1,
-  "channel": "stable",
-  "status": "draft",
-  "sequence": 0,
-  "hub": null,
-  "modules": []
+  "payload": "eyJzY2hlbWFWZXJzaW9uIjoxLCJjaGFubmVsIjoic3RhYmxlIiwic3RhdHVzIjoicHVibGlzaGVkIiwic2VxdWVuY2UiOjEsImh1YiI6bnVsbCwibW9kdWxlcyI6W119",
+  "signature": "klmdTaqjdTWeDrf5ly5ok54osXjkrR1uajdDPHiP1NvDFU79TEJ/8/dSICPErQ5eezdEaJ0mZ4NKiH4h14E1DA=="
 }
