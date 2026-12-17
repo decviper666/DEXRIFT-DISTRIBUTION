@@ -1,0 +1,50 @@
+name: Publish DEX Bambu 0.3.5 release
+on:
+  push:
+    branches: [release/dec-bambu-0.3.5]
+    paths: ['.github/workflows/release-dec-bambu-0.3.5.yml']
+permissions:
+  contents: write
+concurrency:
+  group: release-dec-bambu-0.3.5
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the exact reviewed archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d release-input/dec-bambu-0.3.5.zip.b64 > dec-bambu-0.3.5.zip
+          echo 'e71c06bfeac4e351fcf5247665e1769c0b5f21821b474f3552376504c25bf1b0  dec-bambu-0.3.5.zip' | sha256sum -c
+          unzip -tq dec-bambu-0.3.5.zip
+          base64 -d release-input/DEX-Bambu-0.3.3-TEST.icuewidget.b64 > DEX-Bambu-0.3.3-TEST.icuewidget
+          echo '19959affa4b25823f75952b9ad4a37c92e017a6900e598327738ccf32b2dca92  DEX-Bambu-0.3.3-TEST.icuewidget' | sha256sum -c
+      - name: Create reviewed release and verify immutability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view dec-bambu-v0.3.5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; review it instead of overwriting.'
+            exit 1
+          fi
+          gh release create dec-bambu-v0.3.5 dec-bambu-0.3.5.zip DEX-Bambu-0.3.3-TEST.icuewidget --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "DEX Bambu 0.3.5" --notes "Simplified configuration, preserved TLS and RTSPS camera, five measures with compact AMS labels. Requires HUB 1.0.2. Physical iCUE/Xeneon validation pending."
+          gh release edit dec-bambu-v0.3.5 --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/dec-bambu-v0.3.5" > release.json
+          python - <<'PY'
+          import json
+          r=json.load(open('release.json'))
+          assert r['tag_name']=='dec-bambu-v0.3.5' and not r['draft'] and not r['prerelease'] and r.get('immutable') is True, 'Release not immutable/stable; catalogue must remain unchanged.'
+          a=[x for x in r['assets'] if x['name']=='dec-bambu-0.3.5.zip']
+          assert len(a)==1 and a[0]['size']==28829 and a[0].get('digest')=='sha256:e71c06bfeac4e351fcf5247665e1769c0b5f21821b474f3552376504c25bf1b0'
+          w=[x for x in r['assets'] if x['name']=='DEX-Bambu-0.3.3-TEST.icuewidget']
+          assert len(w)==1 and w[0]['size']==35651 and w[0].get('digest')=='sha256:19959affa4b25823f75952b9ad4a37c92e017a6900e598327738ccf32b2dca92'
+          print('Immutable release and both exact asset digests confirmed.')
+          PY
