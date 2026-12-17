@@ -1,0 +1,35 @@
+name: Publish reviewed HUB 1.0.2 draft
+on:
+  push:
+    branches: [release/dec-bambu-0.3.5]
+    paths: ['.github/workflows/publish-hub-102.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify draft and publish exact reviewed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/487173475" > draft.json
+          python - <<'PY'
+          import json
+          r=json.load(open('draft.json'))
+          assert r['tag_name']=='hub-v1.0.2' and r['draft'] and not r['prerelease']
+          expected={'hub-1.0.2.zip':(34176388,'sha256:da187efa494ef24ee918ee7551153a7f32be2c6d15fbb4a3598d5a983afe49e3'),'DEXRIFT-HUB-1.0.2-Setup.exe':(23264186,'sha256:4d5e8888126be2263c1c9d3716351a7ad96a21e98b686b7185743eb9bfb55732')}
+          assert len(r['assets'])==2 and {a['name']:(a['size'],a['digest']) for a in r['assets']}==expected
+          PY
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/487173475" -F draft=false -f make_latest=false > published.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/hub-v1.0.2" > release.json
+          python - <<'PY'
+          import json
+          r=json.load(open('release.json'))
+          assert r['tag_name']=='hub-v1.0.2' and not r['draft'] and not r['prerelease'] and r['immutable'] is True
+          assert {a['name']:(a['size'],a['digest']) for a in r['assets']}=={a['name']:(a['size'],a['digest']) for a in json.load(open('draft.json'))['assets']}
+          print('Immutable HUB release verified.')
+          PY
