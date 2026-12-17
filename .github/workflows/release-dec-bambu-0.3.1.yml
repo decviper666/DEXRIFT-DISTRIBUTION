@@ -1,0 +1,46 @@
+name: Publish DEX Bambu 0.3.1 release
+on:
+  push:
+    branches: [release/dec-bambu-0.3.1]
+    paths: ['.github/workflows/release-dec-bambu-0.3.1.yml']
+permissions:
+  contents: write
+concurrency:
+  group: release-dec-bambu-0.3.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the exact reviewed archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d release-input/dec-bambu-0.3.1.zip.b64 > dec-bambu-0.3.1.zip
+          echo 'b237480872ff18bb3238129d7017ec9c2a56e68afbff78098e42dc7028fe0a8f  dec-bambu-0.3.1.zip' | sha256sum -c
+          unzip -tq dec-bambu-0.3.1.zip
+      - name: Create reviewed release and verify immutability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view dec-bambu-v0.3.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; review it instead of overwriting.'
+            exit 1
+          fi
+          gh release create dec-bambu-v0.3.1 dec-bambu-0.3.1.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "DEX Bambu 0.3.1" --notes "Compatibility correction for iCUE local-file origin; pairing still required. Actual P2S and iCUE validation pending."
+          gh release edit dec-bambu-v0.3.1 --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/dec-bambu-v0.3.1" > release.json
+          python - <<'PY'
+          import json
+          r=json.load(open('release.json'))
+          assert r['tag_name']=='dec-bambu-v0.3.1' and not r['draft'] and not r['prerelease'] and r.get('immutable') is True, 'Release not immutable/stable; catalogue must remain unchanged.'
+          a=[x for x in r['assets'] if x['name']=='dec-bambu-0.3.1.zip']
+          assert len(a)==1 and a[0]['size']==25346 and a[0].get('digest')=='sha256:b237480872ff18bb3238129d7017ec9c2a56e68afbff78098e42dc7028fe0a8f'
+          print('Immutable release and exact asset digest confirmed.')
+          PY
