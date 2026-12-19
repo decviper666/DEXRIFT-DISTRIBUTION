@@ -1,0 +1,23 @@
+name: Publish DEXRIFT EVENT 1.0.0
+on:
+  push:
+    branches: [publish/dexrift-event-100]
+    paths: ['.github/workflows/publish-event-100.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Publish reviewed immutable module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo 'ea921ef656a52ade68771131b3646886404d4bcdc299f251edb6128c9412e348  packages/dexrift-event-1.0.0.zip' | sha256sum -c
+          gh release create dexrift-event-v1.0.0 packages/dexrift-event-1.0.0.zip --repo "$GITHUB_REPOSITORY" --target main --title 'DEXRIFT EVENT 1.0.0' --notes 'Initial module for Xeneon Edge; hardware validation pending.'
+          gh release view dexrift-event-v1.0.0 --repo "$GITHUB_REPOSITORY" --json isImmutable,isDraft,isPrerelease,assets
