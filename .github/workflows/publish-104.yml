@@ -1,0 +1,52 @@
+name: Publish tested native card interface
+on:
+  push:
+    branches: [publish/hub-104-event-102]
+    paths: ['.github/workflows/publish-104.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild exact reviewed update from previous immutable package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          gh release download hub-v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern hub-1.0.3.zip --dir output
+          echo '9b6ec2de1bc0d7a45716dfcf9f9c7fcb199f5f7ffdedf5fb09809e0c522ebc9a  output/hub-1.0.3.zip' | sha256sum -c
+          python <<'PY'
+          import zipfile,pathlib,hashlib,json
+          p=pathlib.Path('publication104'); patch={f.relative_to(p/'patch').as_posix():f.read_bytes() for f in (p/'patch').rglob('*') if f.is_file()}
+          expected=json.loads((p/'payload-hashes.json').read_text())
+          with zipfile.ZipFile('output/hub-1.0.3.zip') as z, zipfile.ZipFile('output/hub-1.0.4.zip','w',zipfile.ZIP_DEFLATED,compresslevel=6) as out:
+              assert set(expected)==set(z.namelist()) and set(patch)<=set(expected)
+              for n in sorted(z.namelist()):
+                  b=patch.get(n,z.read(n))
+                  if n=='installation.json':
+                      m=json.loads(b);m['version']=m['hubReleaseVersion']='1.0.4';b=(json.dumps(m,indent=2)+'\n').encode()
+                  assert hashlib.sha256(b).hexdigest()==expected[n],n
+                  i=zipfile.ZipInfo(n,(2026,12,19,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;out.writestr(i,b,compresslevel=6)
+          with zipfile.ZipFile('output/hub-1.0.4.zip') as z:z.extractall('output/candidate')
+          PY
+          echo '2fae8096ea236773a9b1295cd7cf2b9ef99cadb59a00d613b49de7b3625d64c1  output/hub-1.0.4.zip' | sha256sum -c
+          node - <<'NODE'
+          const fs=require('node:fs'),crypto=require('node:crypto'),b=fs.readFileSync('output/hub-1.0.4.zip'),sha=crypto.createHash('sha256').update(b).digest('hex');
+          require('./output/candidate/app/windows/update-transaction.cjs').validatePackage(b,{version:'1.0.4',size:b.length,sha256:sha},fs.readFileSync('output/candidate/app/prototype/catalog-public.pem'));
+          NODE
+          mkdir output/probe
+          node output/candidate/app/windows/startup-probe.cjs "$(realpath output/probe)" 1.0.4
+          echo 'e3074c8f40abd9545e54f301b87ecbeb1a50a140fd453d6878e8efcc1f09541a  publication104/dexrift-event-1.0.2.zip' | sha256sum -c
+      - name: Publish reviewed immutable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create hub-v1.0.4 output/hub-1.0.4.zip --target "$GITHUB_SHA" --title "DEXRIFT HUB 1.0.4" --notes "Optional card renderer for declarative module configuration; fixed textarea editor. Existing modules unaffected."
+          gh release create dexrift-event-v1.0.2 publication104/dexrift-event-1.0.2.zip --target "$GITHUB_SHA" --title "DEXRIFT EVENT 1.0.2" --notes "Approved clean game sidebar, add button, visible event cards and modal editors. Requires HUB 1.0.4."
