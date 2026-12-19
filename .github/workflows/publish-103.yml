@@ -1,0 +1,54 @@
+name: Publish reviewed HUB 1.0.3 and module releases
+on:
+  push:
+    branches: [publish/hub-103-event-101-bambu-036]
+    paths: ['.github/workflows/publish-103.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch previous immutable runtime and assemble reviewed update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          gh release download hub-v1.0.2 --repo "$GITHUB_REPOSITORY" --pattern hub-1.0.2.zip --dir output
+          echo 'da187efa494ef24ee918ee7551153a7f32be2c6d15fbb4a3598d5a983afe49e3  output/hub-1.0.2.zip' | sha256sum -c
+          python <<'PY'
+          import zipfile,pathlib,hashlib,json
+          p=pathlib.Path('publication103'); patch={f.relative_to(p/'patch').as_posix():f.read_bytes() for f in (p/'patch').rglob('*') if f.is_file()}
+          expected=json.loads((p/'payload-hashes.json').read_text())
+          with zipfile.ZipFile('output/hub-1.0.2.zip') as z, zipfile.ZipFile('output/hub-1.0.3.zip','w',zipfile.ZIP_DEFLATED,compresslevel=6) as out:
+              assert set(expected)==set(z.namelist()) and set(patch)<=set(expected)
+              for n in sorted(z.namelist()):
+                  b=patch.get(n,z.read(n))
+                  if n=='installation.json':
+                      m=json.loads(b);m['version']=m['hubReleaseVersion']='1.0.3';b=(json.dumps(m,indent=2)+'\n').encode()
+                  assert hashlib.sha256(b).hexdigest()==expected[n],n
+                  i=zipfile.ZipInfo(n,(2026,12,19,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;out.writestr(i,b,compresslevel=6)
+          with zipfile.ZipFile('output/hub-1.0.3.zip') as z:z.extractall('output/candidate')
+          PY
+          node - <<'NODE'
+          const fs=require('node:fs'),crypto=require('node:crypto'),b=fs.readFileSync('output/hub-1.0.3.zip'),sha=crypto.createHash('sha256').update(b).digest('hex');
+          require('./output/candidate/app/windows/update-transaction.cjs').validatePackage(b,{version:'1.0.3',size:b.length,sha256:sha},fs.readFileSync('output/candidate/app/prototype/catalog-public.pem'));
+          console.log('REVIEWED_HUB='+JSON.stringify({size:b.length,sha256:sha}));
+          NODE
+          mkdir output/probe
+          node output/candidate/app/windows/startup-probe.cjs "$(realpath output/probe)" 1.0.3
+          echo 'f1c78536c3061f78e16715234a930e86cedfb97395db2d4abbbbe574b7c29ef7  publication103/dec-bambu-0.3.6.zip' | sha256sum -c
+          echo '106f6db206bfc6d41d94f68d0e3d3199660e301f24c820418fd2391e8ec96e12  publication103/dexrift-event-1.0.1.zip' | sha256sum -c
+      - name: Publish immutable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create hub-v1.0.3 output/hub-1.0.3.zip --target "$GITHUB_SHA" --title "DEXRIFT HUB 1.0.3" --notes "In-app update: resilient startup, tray update indicator, module configuration and local archive import."
+          gh release create dexrift-event-v1.0.1 publication103/dexrift-event-1.0.1.zip --target "$GITHUB_SHA" --title "DEXRIFT EVENT 1.0.1" --notes "Per-game configuration, existing widget and schedules preserved. Requires HUB 1.0.3."
+          gh release create dec-bambu-v0.3.6 publication103/dec-bambu-0.3.6.zip --target "$GITHUB_SHA" --title "DEX Bambu 0.3.6" --notes "Configuration navigation only. Existing widget and camera unchanged. Requires HUB 1.0.3."
