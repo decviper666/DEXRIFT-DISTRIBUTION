@@ -1,0 +1,58 @@
+name: Publish qualified HUB 1.1.0
+on:
+  push:
+    branches: [publish/hub-110-qualified]
+    paths: ['.github/workflows/publish-110.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reassemble byte-identical Windows-qualified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          gh release download hub-v1.0.4 --repo "$GITHUB_REPOSITORY" --pattern hub-1.0.4.zip --dir output
+          echo '2fae8096ea236773a9b1295cd7cf2b9ef99cadb59a00d613b49de7b3625d64c1  output/hub-1.0.4.zip' | sha256sum -c
+          python - <<'PY'
+          import zipfile,pathlib,hashlib,zlib,urllib.request
+          p=pathlib.Path('publication110')
+          def sha(x): return hashlib.sha256(x).hexdigest()
+          with zipfile.ZipFile('output/hub-1.0.4.zip') as z: runtime=z.read('runtime/node.exe')
+          want='f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825'
+          if sha(runtime)!=want:
+              urllib.request.urlretrieve('https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip','output/node.zip')
+              assert sha(pathlib.Path('output/node.zip').read_bytes())=='4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366'
+              with zipfile.ZipFile('output/node.zip') as z: runtime=z.read('node-v22.24.0-win-x64/node.exe')
+          assert sha(runtime)==want
+          comp=zlib.compressobj(6,zlib.DEFLATED,-15)
+          compressed=comp.compress(runtime)+comp.flush()
+          assert sha(compressed)=='4504ff2de22fca0667d1d4d2a0122fd184c3caf9dc9461c926860206a7edbafb'
+          prefix=b''.join(f.read_bytes() for f in sorted(p.glob('prefix-*.bin')))
+          suffix=b''.join(f.read_bytes() for f in sorted(p.glob('suffix-*.bin')))
+          b=prefix+compressed+suffix
+          assert len(b)==34209954
+          assert sha(b)=='babca1b33532f756a388fd825f5b5921367d13c746133d56c5e847a12f1df8b1'
+          pathlib.Path('output/hub-1.1.0.zip').write_bytes(b)
+          with zipfile.ZipFile('output/hub-1.0.4.zip') as z: z.extractall('output/previous')
+          with zipfile.ZipFile('output/hub-1.1.0.zip') as z: z.extractall('output/candidate')
+          PY
+          node - <<'NODE'
+          const fs=require('fs'),assert=require('node:assert/strict'),b=fs.readFileSync('output/hub-1.1.0.zip'),entry={version:'1.1.0',size:b.length,sha256:'babca1b33532f756a388fd825f5b5921367d13c746133d56c5e847a12f1df8b1'},key=fs.readFileSync('keys/catalog-public.pem');
+          for(const d of ['previous','candidate']){const u=require('./output/'+d+'/app/windows/update-transaction.cjs');assert.equal(u.validatePackage(b,entry,key).size,u.FILES.length);}
+          NODE
+          mkdir output/probe
+          node output/candidate/app/windows/startup-probe.cjs "$(realpath output/probe)" 1.1.0
+      - name: Publish immutable release only after exact package validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create hub-v1.1.0 output/hub-1.1.0.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DEXRIFT HUB 1.1.0" --notes "Secure generic rich module UI V2; V1 and DEX BAMBU compatibility preserved. DEX LAUNCHER 1.1.0 qualified with 257 automated tests and Windows build. User hardware validation pending."
