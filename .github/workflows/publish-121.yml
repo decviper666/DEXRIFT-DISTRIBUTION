@@ -1,0 +1,42 @@
+name: Publish qualified HUB 1.2.1
+on:
+  push:
+    branches: [publish/hub-121-qualified]
+    paths: ['.github/workflows/publish-121.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reassemble byte-identical Windows-qualified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          gh release download hub-v1.2.0 --repo "$GITHUB_REPOSITORY" --pattern hub-1.2.0.zip --dir output
+          echo 'f6ec5183ba4bca2560e7a178e94a06fa8459e8be803c169abe1d09a49638a0fe  output/hub-1.2.0.zip' | sha256sum -c
+          python publication121/reconstruct.py output/hub-1.2.0.zip output/hub-1.2.1.zip
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('output/hub-1.2.0.zip') as z:z.extractall('output/previous')
+          with zipfile.ZipFile('output/hub-1.2.1.zip') as z:z.extractall('output/candidate')
+          PY
+          node - <<'NODE'
+          const fs=require('fs'),assert=require('node:assert/strict'),b=fs.readFileSync('output/hub-1.2.1.zip'),entry={version:'1.2.1',size:b.length,sha256:'863db97b26ff51f043ebe6f909b809cfb05287aeae3a65dd4a155f202888052d'},key=fs.readFileSync('keys/catalog-public.pem');
+          for(const d of ['previous','candidate']){const u=require('./output/'+d+'/app/windows/update-transaction.cjs');assert.equal(u.validatePackage(b,entry,key).size,u.FILES.length);}
+          NODE
+          mkdir output/probe
+          node output/candidate/app/windows/startup-probe.cjs "$(realpath output/probe)" 1.2.1
+      - name: Publish reviewed immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create hub-v1.2.1 output/hub-1.2.1.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DEXRIFT HUB 1.2.1" --notes "Correctif cible du selecteur de dossier natif Windows : premier plan et restauration des commandes. Aucun changement de module ou de design. Validation sur PC utilisateur restante."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/hub-v1.2.1" --jq '{tag_name,immutable,draft,prerelease,assets:[.assets[]|{name,size,digest}]}'
