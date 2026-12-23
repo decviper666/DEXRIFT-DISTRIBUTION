@@ -1,0 +1,42 @@
+name: Publish qualified HUB 1.2.0
+on:
+  push:
+    branches: [publish/hub-120-qualified]
+    paths: ['.github/workflows/publish-120.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reassemble byte-identical Windows-qualified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          gh release download hub-v1.1.0 --repo "$GITHUB_REPOSITORY" --pattern hub-1.1.0.zip --dir output
+          echo 'babca1b33532f756a388fd825f5b5921367d13c746133d56c5e847a12f1df8b1  output/hub-1.1.0.zip' | sha256sum -c
+          python publication120/reconstruct.py output/hub-1.1.0.zip output/hub-1.2.0.zip
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('output/hub-1.1.0.zip') as z:z.extractall('output/previous')
+          with zipfile.ZipFile('output/hub-1.2.0.zip') as z:z.extractall('output/candidate')
+          PY
+          node - <<'NODE'
+          const fs=require('fs'),assert=require('node:assert/strict'),b=fs.readFileSync('output/hub-1.2.0.zip'),entry={version:'1.2.0',size:b.length,sha256:'f6ec5183ba4bca2560e7a178e94a06fa8459e8be803c169abe1d09a49638a0fe'},key=fs.readFileSync('keys/catalog-public.pem');
+          for(const d of ['previous','candidate']){const u=require('./output/'+d+'/app/windows/update-transaction.cjs');assert.equal(u.validatePackage(b,entry,key).size,u.FILES.length);}
+          NODE
+          mkdir output/probe
+          node output/candidate/app/windows/startup-probe.cjs "$(realpath output/probe)" 1.2.0
+      - name: Publish reviewed immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create hub-v1.2.0 output/hub-1.2.0.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DEXRIFT HUB 1.2.0" --notes "Workspace declaratif securise : actions explicites, bibliotheque, association, jaquettes et recadrage. V1 et DEX BAMBU conserves. Tests Linux et Windows/Chromium qualifies, validation materielle utilisateur requise."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/hub-v1.2.0" --jq '{tag_name,immutable,draft,prerelease,assets:[.assets[]|{name,size,digest}]}'
