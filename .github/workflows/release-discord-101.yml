@@ -1,0 +1,36 @@
+name: DEX DISCORD 1.0.1 module
+on:
+  push:
+    branches: [publish/discord-101]
+    paths: ['.github/workflows/release-discord-101.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify reviewed package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          cp publication-discord/dex-discord-1.0.1.zip output/
+          cd output
+          echo '07b58cd40e3af57820fc7519f6fc6db771cbcdf53332d3107e9751508fd9e6bb  dex-discord-1.0.1.zip' | sha256sum -c
+          python - <<'PY'
+          import zipfile,json
+          with zipfile.ZipFile('dex-discord-1.0.1.zip') as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('module.json'))
+              assert (m['id'],m['version'])==('dex-discord','1.0.1')
+          PY
+          gh release create dex-discord-v1.0.1 dex-discord-1.0.1.zip --repo "$GITHUB_REPOSITORY" --target "bd07557a3d56d3065ec04d4269d85871c22716d8" --title 'DEX DISCORD 1.0.1 · Module HUB' --notes 'Refonte du menu de configuration avec onglets et guide de première connexion. HUB 1.2.1 et widget 1.0.0 inchangés. Réglages conservés.' --latest=false
+          gh release download dex-discord-v1.0.1 --repo "$GITHUB_REPOSITORY" -p 'dex-discord-1.0.1.zip' --dir check
+          echo '07b58cd40e3af57820fc7519f6fc6db771cbcdf53332d3107e9751508fd9e6bb  check/dex-discord-1.0.1.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/dex-discord-v1.0.1" --jq '{immutable,draft,assets:[.assets[]|{name,size,digest}]}'
+          echo RELEASE_OK
