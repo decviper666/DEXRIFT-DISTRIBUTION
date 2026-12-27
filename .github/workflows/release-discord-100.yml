@@ -1,0 +1,36 @@
+name: DEX DISCORD 1.0.0 module
+on:
+  push:
+    branches: [publish/discord-100]
+    paths: ['.github/workflows/release-discord-100.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify reviewed package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          cp publication-discord/dex-discord-1.0.0.zip output/
+          cd output
+          echo '2a4f0e23afcdd68b4351128a6099035aa161e857b9ad579cfe839e38d6d74782  dex-discord-1.0.0.zip' | sha256sum -c
+          python - <<'PY'
+          import zipfile,json
+          with zipfile.ZipFile('dex-discord-1.0.0.zip') as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('module.json'))
+              assert (m['id'],m['version'])==('dex-discord','1.0.0')
+          PY
+          gh release create dex-discord-v1.0.0 dex-discord-1.0.0.zip --repo "$GITHUB_REPOSITORY" --target "66fff7907636cc4f8045181f34e1fd8c87c8c3f9" --title 'DEX DISCORD 1.0.0 · Module HUB' --notes 'DEX DISCORD pour XENEON EDGE. HUB 1.2.1, Discord Desktop et identifiants RPC requis. Désactiver l’ancien module sur le port 18846. Notifications optionnelles selon autorisations Discord. Validation physique complète en attente.' --latest=false
+          gh release download dex-discord-v1.0.0 --repo "$GITHUB_REPOSITORY" -p 'dex-discord-1.0.0.zip' --dir check
+          echo '2a4f0e23afcdd68b4351128a6099035aa161e857b9ad579cfe839e38d6d74782  check/dex-discord-1.0.0.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/dex-discord-v1.0.0" --jq '{immutable,draft,assets:[.assets[]|{name,size,digest}]}'
+          echo RELEASE_OK
