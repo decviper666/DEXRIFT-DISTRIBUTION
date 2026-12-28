@@ -1,0 +1,27 @@
+name: Publish reviewed Discord module 1.0.4
+on:
+  push:
+    branches: [publish/discord-104]
+    paths: ['.github/workflows/publish-discord-104.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'decviper666/DEXRIFT-DISTRIBUTION'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and publish exact reviewed module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=publication104/dex-discord-1.0.4.zip
+          echo '6ebe7d05d9905ab5c7bb76d54d1ee80d80907b2e1016d6addaff131927d4872e  publication104/dex-discord-1.0.4.zip' | sha256sum -c
+          test "$(stat -c %s "$file")" = 57107
+          if ! gh release view dex-discord-v1.0.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create dex-discord-v1.0.4 "$file" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DEX DISCORD module 1.0.4" --notes "Notification provenance and opening in Discord. Automated migration validated; Windows/Discord/XENEON testing pending. Widget installed separately."
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/dex-discord-v1.0.4" | jq -e '.tag_name=="dex-discord-v1.0.4" and .immutable==true and .draft==false and .prerelease==false and (.assets|length)==1 and .assets[0].name=="dex-discord-1.0.4.zip" and .assets[0].size==57107 and .assets[0].digest=="sha256:6ebe7d05d9905ab5c7bb76d54d1ee80d80907b2e1016d6addaff131927d4872e"'
